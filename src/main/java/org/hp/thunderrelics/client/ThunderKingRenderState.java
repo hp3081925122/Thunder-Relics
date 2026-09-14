@@ -10,6 +10,12 @@ import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 public final class ThunderKingRenderState extends LivingEntityRenderState implements GeoRenderState {
     private final Map<DataTicket<?>, Object> geckolibData = new HashMap<>();
 
+    // 覆盖 NeoForge 混入的写入入口，确保 GeckoLib 父类写入的数据与读取使用同一张表。
+    @Override
+    public <D> void addGeckolibData(DataTicket<D> ticket, D value) {
+        geckolibData.put(ticket, value);
+    }
+
     @Override
     public Map<DataTicket<?>, Object> getDataMap() {
         return geckolibData;
