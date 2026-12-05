@@ -13,6 +13,7 @@ import net.minecraftforge.registries.RegistryObject;
 import org.hp.thunderrelics.entity.ThunderKingEntity;
 import org.hp.thunderrelics.entity.ThrownRoyalWeapon;
 import org.hp.thunderrelics.entity.RoyalStormWave;
+import org.hp.thunderrelics.entity.ThunderFx;
 
 // 集中注册雷霆君王实体与刷怪蛋，公共代码不引用客户端渲染类。
 public final class ModEntities {
@@ -37,6 +38,11 @@ public final class ModEntities {
     public static final RegistryObject<EntityType<RoyalStormWave>> ROYAL_STORM_WAVE = ENTITIES.register("royal_storm_wave",
             () -> EntityType.Builder.of(RoyalStormWave::new, MobCategory.MISC).sized(.1F, .1F)
                     .clientTrackingRange(12).updateInterval(20).build(Thunderrelics.MOD_ID + ":royal_storm_wave"));
+
+    // 雷霆特效实体只同步短时起止点，客户端渲染不改变主体碰撞箱。
+    public static final RegistryObject<EntityType<ThunderFx>> THUNDER_FX = ENTITIES.register("thunder_fx",
+            () -> EntityType.Builder.of(ThunderFx::new, MobCategory.MISC).sized(.1F, .1F)
+                    .clientTrackingRange(32).updateInterval(1).build(Thunderrelics.MOD_ID + ":thunder_fx"));
 
     // 刷怪蛋沿用主体的钢甲和金边颜色。
     public static final RegistryObject<Item> THUNDER_KING_SPAWN_EGG = ITEMS.register("thunder_king_spawn_egg",

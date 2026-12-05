@@ -43,6 +43,8 @@ public final class ClientEvents {
         event.registerEntityRenderer(ModEntities.THROWN_ROYAL_WEAPON.get(), ThrownRoyalWeaponRenderer::new);
         // 同一渲染器绘制整波预警、落雷和余波电弧。
         event.registerEntityRenderer(ModEntities.ROYAL_STORM_WAVE.get(), RoyalStormRenderer::new);
+        // 自定义雷霆特效实体使用固定网格渲染，避免粒子闪烁。
+        event.registerEntityRenderer(ModEntities.THUNDER_FX.get(), ThunderFxRenderer::new);
     }
 
     private ClientEvents() {

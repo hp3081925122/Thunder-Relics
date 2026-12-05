@@ -28,6 +28,8 @@ import org.hp.thunderrelics.effect.DecorativeLightning;
 public final class RoyalEquipmentEvents {
     private static final String CROWN_TRIGGERED_KEY = "thunderrelics_crown_triggered";
     private static final Map<UUID, Long> CHEST_COOLDOWN = new ConcurrentHashMap<>();
+    // 延迟胸甲反击，避免在伤害事件内部嵌套新的伤害链。
+    private static final Map<UUID, UUID> PENDING_CHEST_RETALIATIONS = new ConcurrentHashMap<>();
 
     // 目标真正切换到戴王冠的玩家时，每个敌对实体只触发一次装饰雷霆。
     @SubscribeEvent
@@ -56,9 +58,8 @@ public final class RoyalEquipmentEvents {
         long ready = CHEST_COOLDOWN.getOrDefault(player.getUUID(), Long.MIN_VALUE);
         if (now < ready || player.getRandom().nextFloat() >= 0.30F) return;
         CHEST_COOLDOWN.put(player.getUUID(), now + 20L);
-        // 反击雷霆固定落在攻击者脚下，避免闪电漂浮到身体上方。
-        DecorativeLightning.strike(player.level(), enemy.position(), player,
-                enemy, 3.0F, 3);
+        // 伤害结算结束后再生成反击雷霆。
+        PENDING_CHEST_RETALIATIONS.put(player.getUUID(), enemy.getUUID());
     }
 
     // 护腿在雨中或水中刷新生命恢复 I 与力量 II，靴子刷新速度 II 并在水面生成短暂冰层。
@@ -66,6 +67,13 @@ public final class RoyalEquipmentEvents {
     public static void onLivingTick(LivingEvent.LivingTickEvent event) {
         LivingEntity entity = event.getEntity();
         if (!(entity instanceof Player player) || player.level().isClientSide) return;
+        UUID attackerId = PENDING_CHEST_RETALIATIONS.remove(player.getUUID());
+        if (attackerId != null && player.level() instanceof net.minecraft.server.level.ServerLevel serverLevel
+                && serverLevel.getEntity(attackerId) instanceof LivingEntity enemy
+                && enemy.isAlive() && player.isAlive() && !player.isAlliedTo(enemy)) {
+            // 反击雷霆固定落在攻击者脚下，避免闪电漂浮到身体上方。
+            DecorativeLightning.strike(player.level(), enemy.position(), player, enemy, 3.0F, 3);
+        }
         if (hasItem(player, EquipmentSlot.LEGS, ModEntities.ROYAL_LEGGINGS.get())
                 && (player.level().isRainingAt(player.blockPosition()) || player.isInWater())) {
             player.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 40, 0, true, false, true));

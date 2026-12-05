@@ -1,5 +1,9 @@
 package org.hp.thunderrelics.client;
 
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.resources.ResourceLocation;
@@ -16,14 +20,16 @@ public final class ThunderBossOverlay {
     private static final ResourceLocation FRAME_TEXTURE = new ResourceLocation(Thunderrelics.MOD_ID, "textures/gui/thunder_boss.png");
     private static final ResourceLocation FILL_TEXTURE = new ResourceLocation(Thunderrelics.MOD_ID, "textures/gui/thunder_boss_fill.png");
     private static final int FRAME_WIDTH = 320;
-    private static final int FRAME_HEIGHT = 52;
+    private static final int FRAME_HEIGHT = 46;
     private static final int FILL_WIDTH = 230;
-    private static final int FILL_HEIGHT = 14;
+    private static final int FILL_HEIGHT = 8;
     // 原图尺寸只用于纹理采样，屏幕尺寸独立设置，避免随图集尺寸撑大界面。
     private static final int DISPLAY_WIDTH = 170;
-    private static final int DISPLAY_HEIGHT = 28;
+    private static final int DISPLAY_HEIGHT = 25;
     private static final int SLOT_WIDTH = 128;
-    private static final int SLOT_HEIGHT = 5;
+    private static final Map<UUID, double[]> GHOSTS = new HashMap<>();
+    private static boolean debugLogged;
+    private static final int SLOT_HEIGHT = 3;
 
     // 使用服务端同步的唯一编号匹配血条，支持同场多个首领和命名牌。
     @SubscribeEvent

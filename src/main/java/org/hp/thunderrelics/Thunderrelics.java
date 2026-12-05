@@ -28,7 +28,6 @@ public final class Thunderrelics {
         if (FMLLoader.getDist().isClient()) {
             // 客户端事件只注册在客户端，服务器不会加载相机和渲染类。
             MinecraftForge.EVENT_BUS.addListener(org.hp.thunderrelics.client.ThunderCameraShake::onClientTick);
-            MinecraftForge.EVENT_BUS.addListener(org.hp.thunderrelics.client.ThunderCameraShake::onCameraAngles);
         }
     }
 

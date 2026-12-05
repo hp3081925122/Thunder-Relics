@@ -2,6 +2,7 @@ package org.hp.thunderrelics.entity;
 
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
@@ -67,8 +68,14 @@ public final class ThunderKingEntity extends Monster implements GeoEntity {
     private int throwCooldown = fasterTicks(40);
     // 引雷再次发动间隔按原值八成，完整举戟仪式仍持续六秒。
     private int stormCooldown = fasterTicks(100);
+    // 遗石雷殛与插地雷轨的独立冷却，和高版本技能循环保持分离。
+    private int relicCooldown = fasterTicks(100);
+    private int plantCooldown = fasterTicks(140);
     private static final RawAnimation STORM = RawAnimation.begin().thenPlay(ANIMATION_PREFIX + "storm_ritual");
+    // 记录配置属性是否已应用，避免重载存档或区块时冲掉整合包/指令对 Boss 属性的调整。
+    private static final String CONFIG_APPLIED_KEY = "thunderrelics_config_applied";
     private final AnimatableInstanceCache animationCache = GeckoLibUtil.createInstanceCache(this);
+    private boolean configAttributesApplied;
     private int attackCounter;
     private int attackType;
     private int nextAttackType;
@@ -86,16 +93,42 @@ public final class ThunderKingEntity extends Monster implements GeoEntity {
     public ThunderKingEntity(EntityType<? extends ThunderKingEntity> type, Level level) {
         super(type, level);
         xpReward = 25;
-        // 配置在实体注册后才可读取；实例创建时同步已加载配置中的生命值和护甲。
-        if (ThunderrelicsConfig.SPEC.isLoaded()) {
-            getAttribute(Attributes.MAX_HEALTH).setBaseValue(
-                    ThunderrelicsConfig.THUNDER_KING_MAX_HEALTH.get().doubleValue());
-            getAttribute(Attributes.ARMOR).setBaseValue(
-                    ThunderrelicsConfig.THUNDER_KING_ARMOR.get().doubleValue());
-            setHealth(getMaxHealth());
+        // 仅服务端首次生成时同步配置中的生命值和护甲，并标记已应用。
+        if (!level.isClientSide && ThunderrelicsConfig.SPEC.isLoaded()) {
+            applyConfiguredAttributes(1.0D);
+            configAttributesApplied = true;
         }
         // 客户端通过同步字段将原版血条事件关联到本实体。
         if (!level.isClientSide) entityData.set(BOSS_BAR_ID, Optional.of(bossEvent.getId()));
+    }
+
+    private void applyConfiguredAttributes(double healthRatio) {
+        if (!ThunderrelicsConfig.SPEC.isLoaded()) return;
+        getAttribute(Attributes.MAX_HEALTH).setBaseValue(
+                ThunderrelicsConfig.THUNDER_KING_MAX_HEALTH.get().doubleValue());
+        getAttribute(Attributes.ARMOR).setBaseValue(
+                ThunderrelicsConfig.THUNDER_KING_ARMOR.get().doubleValue());
+        setHealth((float) (getMaxHealth() * Mth.clamp(healthRatio, 0.0D, 1.0D)));
+        LogUtils.getLogger().debug("Applied Thunder King config: entity={}, maxHealth={}, armor={}, health={}",
+                getId(), getMaxHealth(), getAttributeValue(Attributes.ARMOR), getHealth());
+    }
+
+    @Override
+    public void addAdditionalSaveData(CompoundTag tag) {
+        super.addAdditionalSaveData(tag);
+        tag.putBoolean(CONFIG_APPLIED_KEY, configAttributesApplied);
+    }
+
+    @Override
+    public void readAdditionalSaveData(CompoundTag tag) {
+        super.readAdditionalSaveData(tag);
+        configAttributesApplied = tag.getBoolean(CONFIG_APPLIED_KEY);
+        if (!level().isClientSide && !configAttributesApplied && ThunderrelicsConfig.SPEC.isLoaded()) {
+            double savedMaxHealth = getMaxHealth();
+            double savedHealth = getHealth();
+            applyConfiguredAttributes(savedMaxHealth > 0.0D ? savedHealth / savedMaxHealth : 1.0D);
+            configAttributesApplied = true;
+        }
     }
 
     // 在实体初始化阶段定义网络同步字段。
@@ -175,6 +208,8 @@ public final class ThunderKingEntity extends Monster implements GeoEntity {
             bossEvent.setName(getDisplayName());
             if (throwCooldown > 0) throwCooldown--;
             if (stormCooldown > 0) stormCooldown--;
+            if (relicCooldown > 0) relicCooldown--;
+            if (plantCooldown > 0) plantCooldown--;
         }
         LivingEntity target = getTarget();
         // 攻击前段限速追踪目标，命中前一刻锁定朝向，避免动作期间突然扭身。
@@ -183,6 +218,34 @@ public final class ThunderKingEntity extends Monster implements GeoEntity {
         if (!level().isClientSide && attackCounter == 0 && stormCooldown == 0 && target != null
                 && target.isAlive() && distanceToSqr(target) <= 26 * 26 && hasLineOfSight(target)
                 && !isAlliedTo(target)) startStorm(target);
+        // 中距离优先释放插地雷轨，落点锁定起手时目标位置。
+        if (!level().isClientSide && attackCounter == 0 && plantCooldown == 0 && target != null
+                && target.isAlive() && distanceToSqr(target) >= 9.0D && distanceToSqr(target) <= 225.0D
+                && hasLineOfSight(target) && !isAlliedTo(target)) {
+            attackType = 7;
+            entityData.set(SWING_KIND, 7);
+            entityData.set(SWING_START, level().getGameTime());
+            attackCounter = fasterTicks(48);
+            attackTarget = target.getUUID();
+            attackRotationLocked = false;
+            plantCooldown = fasterTicks(240);
+            getNavigation().stop();
+            triggerAnim("combat", "ground_plant");
+        }
+        // 远距离释放遗石雷殛，四次雷光分别落在起手时目标附近。
+        if (!level().isClientSide && attackCounter == 0 && relicCooldown == 0 && target != null
+                && target.isAlive() && distanceToSqr(target) >= 16.0D && distanceToSqr(target) <= 484.0D
+                && hasLineOfSight(target) && !isAlliedTo(target)) {
+            attackType = 6;
+            entityData.set(SWING_KIND, 6);
+            entityData.set(SWING_START, level().getGameTime());
+            attackCounter = fasterTicks(60);
+            attackTarget = target.getUUID();
+            attackRotationLocked = false;
+            relicCooldown = fasterTicks(220);
+            getNavigation().stop();
+            triggerAnim("combat", "relic_barrage");
+        }
         // 中距离有视线时启动投掷，近距离仍保留原有近战连招。
         if (!level().isClientSide && attackCounter == 0 && throwCooldown == 0
                 && target != null && target.isAlive() && distanceToSqr(target) > 16.0D
@@ -234,6 +297,21 @@ public final class ThunderKingEntity extends Monster implements GeoEntity {
             }
             // 武器恢复可见时给出召回提示，投掷阶段不会触发近战伤害窗口。
             if (attackType == 4 && elapsed == fasterTicks(44)) playSound(SoundEvents.TRIDENT_RETURN, 1.0F, 0.8F);
+            // 双手持戟插地在命中帧生成冲击点和三条分叉雷轨。
+            if (attackType == 7 && elapsed == fasterTicks(24)
+                    && level() instanceof net.minecraft.server.level.ServerLevel serverLevel) {
+                plantWeapon(serverLevel, (float) getAttributeValue(Attributes.ATTACK_DAMAGE));
+            }
+            // 遗石雷殛按四个时间点生成短时雷光，服务端保存目标位置避免追踪滑动。
+            if (attackType == 6 && (elapsed == fasterTicks(18) || elapsed == fasterTicks(30)
+                    || elapsed == fasterTicks(42) || elapsed == fasterTicks(54))
+                    && target != null && target.isAlive() && target.getUUID().equals(attackTarget)
+                    && level() instanceof net.minecraft.server.level.ServerLevel serverLevel) {
+                Vec3 origin = position().add(0.0D, 3.0D, 0.0D);
+                Vec3 point = ThunderFx.floor(serverLevel, target.position());
+                ThunderFx.relicBolt(serverLevel, this, (elapsed / fasterTicks(12)) - 1, origin, point,
+                        (float) getAttributeValue(Attributes.ATTACK_DAMAGE), 2.2D);
+            }
             boolean strike = attackType < 4 && (attackType == 3 ? elapsed == fasterTicks(22) : attackType == 2 ? elapsed == fasterTicks(20) : elapsed == fasterTicks(15) || attackType == 1 && elapsed == fasterTicks(27));
             if (strike && target != null && target.getUUID().equals(attackTarget) && target.isAlive()) {
                 Vec3 offset = target.position().subtract(position());
@@ -250,6 +328,12 @@ public final class ThunderKingEntity extends Monster implements GeoEntity {
                     // 近战命中附雷固定落在目标脚下。
                     DecorativeLightning.strike(level(), target.position(),
                             this, target, 3.0F, 0);
+                    // 高版本同步的命中特效由服务端实体发送，客户端按固定时间线绘制。
+                    if (level() instanceof net.minecraft.server.level.ServerLevel serverLevel) {
+                        ThunderFx.hitBolt(serverLevel, this, target.position());
+                        if (attackType >= 2) ThunderFx.slam(serverLevel, this,
+                                ThunderFx.floor(serverLevel, target.position()), attackType == 3 ? 1.6F : 1.0F);
+                    }
                 }
                 // 每次命中窗口仅记录一次调试，便于区分躲开、遮挡和实际伤害。
                 LogUtils.getLogger().debug("Thunder King strike: type={}, tick={}, inReach={}, hit={}, damage={}",
@@ -260,14 +344,57 @@ public final class ThunderKingEntity extends Monster implements GeoEntity {
     }
 
     // 返回当前招式的实际计时长度，保证旋转阶段和命中阶段使用同一套时钟。
+    // 计算实体正前方的水平落点，插地技能和近战特效共用该坐标。
+    private Vec3 frontPoint(double distance) {
+        double yaw = Math.toRadians(getYRot());
+        return position().add(-Math.sin(yaw) * distance, 0.0D, Math.cos(yaw) * distance);
+    }
+
+    // 双手持戟插地：中心冲击后向正前、左前、右前铺开三条雷轨。
+    private void plantWeapon(net.minecraft.server.level.ServerLevel level, float attack) {
+        Vec3 plant = ThunderFx.floor(level, frontPoint(3.0D));
+        ThunderFx.slam(level, this, plant, 0.8F);
+        int hits = 0;
+        for (LivingEntity victim : level.getEntitiesOfClass(LivingEntity.class,
+                new net.minecraft.world.phys.AABB(plant, plant).inflate(2.2D, 2.0D, 2.2D))) {
+            if (victim == this || !victim.isAlive() || isAlliedTo(victim)
+                    || victim instanceof Player player && (player.isCreative() || player.isSpectator())) continue;
+            Vec3 offset = victim.position().subtract(plant).multiply(1.0D, 0.0D, 1.0D);
+            if (offset.length() > 2.2D) continue;
+            if (victim.hurt(damageSources().mobAttack(this), attack * 1.2F)) {
+                victim.knockback(0.6D, -offset.x, -offset.z);
+                victim.push(0.0D, 0.4D, 0.0D);
+                victim.hurtMarked = true;
+                hits++;
+            }
+        }
+        double yaw = Math.toRadians(getYRot());
+        int[] order = {1, 0, 2};
+        double[] angles = {-32.0D, 0.0D, 32.0D};
+        for (int path = 0; path < 3; path++) {
+            double angle = yaw + Math.toRadians(angles[path]);
+            Vec3 direction = new Vec3(-Math.sin(angle), 0.0D, Math.cos(angle));
+            Vec3 previous = plant;
+            for (int index = 0; index < 6; index++) {
+                Vec3 point = ThunderFx.floor(level,
+                        position().add(direction.scale(3.6D + index * 2.3D)).add(0.0D, 1.5D, 0.0D));
+                int delay = 6 + index * 3 + order[path];
+                ThunderFx.laneBolt(level, this, previous, point, delay, attack * 0.9F + 2.0F, 1.7D);
+                previous = point;
+            }
+        }
+        playSound(SoundEvents.ANVIL_LAND, 1.2F, 0.5F);
+        LogUtils.getLogger().debug("Thunder King ground plant: plant={}, hits={}", plant, hits);
+    }
+
     private int getAttackDuration() {
-        return attackType == 5 ? 120 : attackType == 4 ? fasterTicks(52) : attackType == 3 ? fasterTicks(46)
+        return attackType == 7 ? fasterTicks(48) : attackType == 6 ? fasterTicks(60) : attackType == 5 ? 120 : attackType == 4 ? fasterTicks(52) : attackType == 3 ? fasterTicks(46)
                 : attackType == 1 ? fasterTicks(47) : attackType == 2 ? fasterTicks(41) : fasterTicks(33);
     }
 
     // 返回本次攻击停止追踪目标的时刻，投掷和引雷按脱手或第一道雷确定锁定点。
     private int getAttackRotationLockTick() {
-        return attackType == 5 ? 44 : attackType == 4 ? fasterTicks(24) : attackType == 3 ? fasterTicks(22)
+        return attackType == 7 ? fasterTicks(24) : attackType == 6 ? fasterTicks(18) : attackType == 5 ? 44 : attackType == 4 ? fasterTicks(24) : attackType == 3 ? fasterTicks(22)
                 : attackType == 2 ? fasterTicks(20) : attackType == 1 ? fasterTicks(27) : fasterTicks(15);
     }
 
@@ -439,7 +566,9 @@ public final class ThunderKingEntity extends Monster implements GeoEntity {
                 .triggerableAnim("heavy_slam", HEAVY_SLAM)
                 .triggerableAnim("two_handed_slam", TWO_HANDED_SLAM)
                 .triggerableAnim("javelin_throw", JAVELIN_THROW)
-                .triggerableAnim("storm_ritual", STORM);
+                .triggerableAnim("storm_ritual", STORM)
+                .triggerableAnim("ground_plant", RawAnimation.begin().thenPlay(ANIMATION_PREFIX + "ground_plant"))
+                .triggerableAnim("relic_barrage", RawAnimation.begin().thenPlay(ANIMATION_PREFIX + "relic_barrage"));
         // 仅加速近战和投掷触发动画，引雷仪式继续保持完整六秒蓄力。
         controller.setAnimationSpeedHandler(entity -> {
             int kind = entity.getSwingKind();
