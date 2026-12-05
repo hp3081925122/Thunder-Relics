@@ -9,9 +9,9 @@ import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.phys.Vec3;
+import org.hp.hpslib.render.vfx.HpsVfxRenderTypes;
 import org.hp.thunderrelics.client.fx.FxDraw;
 import org.hp.thunderrelics.entity.RoyalStormWave;
 import org.joml.Matrix4f;
@@ -21,6 +21,7 @@ import org.joml.Quaternionf;
 public final class RoyalStormRenderer extends EntityRenderer<RoyalStormWave, RoyalStormRenderer.State> {
     // 延迟提交只读取快照，落点转换为相对实体中心的坐标。
     public static final class State extends EntityRenderState {
+        boolean valid;
         double age;
         int id;
         List<Vec3> points = List.of();
@@ -39,6 +40,8 @@ public final class RoyalStormRenderer extends EntityRenderer<RoyalStormWave, Roy
     @Override
     public void extractRenderState(RoyalStormWave wave, State state, float partialTick) {
         super.extractRenderState(wave, state, partialTick);
+        state.valid = wave.hasSyncedData();
+        if (!state.valid) return;
         state.age = wave.age(partialTick);
         state.id = wave.getId();
         state.points = wave.points().stream().map(point -> point.subtract(wave.position())).toList();
@@ -53,9 +56,9 @@ public final class RoyalStormRenderer extends EntityRenderer<RoyalStormWave, Roy
     @Override
     public void submit(State state, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
         double age = state.age;
-        if (age < 0.0D || age > RoyalStormWave.LIFE_TICKS) return;
+        if (!state.valid || age < 0.0D || age > RoyalStormWave.LIFE_TICKS) return;
         Quaternionf orientation = new Quaternionf(camera.orientation);
-        collector.submitCustomGeometry(pose, RenderTypes.lightning(), (entry, vertices) -> {
+        collector.submitCustomGeometry(pose, HpsVfxRenderTypes.solidAdditiveGlow(), (entry, vertices) -> {
             Matrix4f matrix = new Matrix4f(entry.pose());
             if (age >= RoyalStormWave.WARNING_TICKS) airborneArcs(vertices, matrix, state.id, age - RoyalStormWave.WARNING_TICKS);
             int index = 0;

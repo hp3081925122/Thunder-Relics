@@ -69,6 +69,7 @@ sourceSets.main.java {
 
 dependencies {
     implementation "net.neoforged:neoforge:${project.neo_version}"
+    implementation "org.hp.hpslib:hpslib:${project.hpslib_version}"
     // GeckoLib 5.5.2 是已核对的 26.1.2 NeoForge 构件。
     implementation "maven.modrinth:8BmcQJ2H:xfVfPcoC"
 }
@@ -80,6 +81,7 @@ tasks.withType(ProcessResources).configureEach {
             neo_version: project.neo_version,
             neo_version_range: project.neo_version_range,
             loader_version_range: project.loader_version_range,
+            hpslib_version_range: project.hpslib_version_range,
             mod_id: project.mod_id,
             mod_name: project.mod_name,
             mod_license: project.mod_license,

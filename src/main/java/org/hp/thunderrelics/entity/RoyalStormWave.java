@@ -136,6 +136,11 @@ public final class RoyalStormWave extends Entity {
         return cachedPoints;
     }
 
+    // 判断波次同步数据是否已就绪，避免客户端首帧误按空数据计算年龄。
+    public boolean hasSyncedData() {
+        return !entityData.get(DATA).isEmpty();
+    }
+
     // 读取编码中的起始刻，空数据按零处理。
     public double age(float partialTick) {
         String data = entityData.get(DATA);

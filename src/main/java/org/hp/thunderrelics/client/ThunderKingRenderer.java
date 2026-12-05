@@ -40,10 +40,10 @@ public final class ThunderKingRenderer extends GeoEntityRenderer<ThunderKingEnti
         ThunderKingFx.listen(renderPassInfo, renderPassInfo.renderState().entityId);
     }
 
-    // 刀光与天雷会超出碰撞箱，放大剔除范围避免特效在画面边缘突然消失。
+    // 刀光与高达二十格的引雷天雷会超出碰撞箱，向上与四周放大剔除包围盒避免特效在视野边缘突然消失。
     @Override
     protected net.minecraft.world.phys.AABB getBoundingBoxForCulling(ThunderKingEntity entity) {
-        return super.getBoundingBoxForCulling(entity).inflate(6.0D, 12.0D, 6.0D);
+        return super.getBoundingBoxForCulling(entity).inflate(10.0D, 0.0D, 10.0D).expandTowards(0.0D, 22.0D, 0.0D);
     }
 
     // 先提交模型，再追加特效几何。

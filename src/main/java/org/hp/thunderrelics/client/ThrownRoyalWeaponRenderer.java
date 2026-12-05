@@ -14,11 +14,11 @@ import java.util.Map;
 import java.util.Random;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
+import org.hp.hpslib.render.vfx.HpsVfxRenderTypes;
 import org.hp.thunderrelics.Thunderrelics;
 import org.hp.thunderrelics.client.fx.FxDraw;
 import org.hp.thunderrelics.entity.ThrownRoyalWeapon;
@@ -101,7 +101,7 @@ public final class ThrownRoyalWeaponRenderer extends GeoEntityRenderer<ThrownRoy
         Vec3 origin = state.worldPos;
         Vec3 dir = state.direction;
         Quaternionf orientation = new Quaternionf(camera.orientation);
-        collector.submitCustomGeometry(pose, RenderTypes.lightning(), (entry, vertices) -> {
+        collector.submitCustomGeometry(pose, HpsVfxRenderTypes.solidAdditiveGlow(), (entry, vertices) -> {
             Matrix4f matrix = new Matrix4f(entry.pose());
             helix(vertices, matrix, snapshot, origin, now, state.entityId);
             weaponArcs(vertices, matrix, orientation, dir, now, state.entityId);
@@ -126,11 +126,11 @@ public final class ThrownRoyalWeaponRenderer extends GeoEntityRenderer<ThrownRoy
                 side = side.normalize();
                 Vec3 up = side.cross(forward).normalize();
                 double phase = point.time() * 1.6D + strand * Math.PI * 2.0D / 3.0D;
-                double radius = 0.32D * (0.6D + 0.4D * FxDraw.clamp01((now - point.time()) / 3.0D));
+                double radius = 0.28D * (0.6D + 0.4D * FxDraw.clamp01((now - point.time()) / 3.0D));
                 Vec3 pos = point.pos().subtract(origin).add(side.scale(Math.cos(phase) * radius)).add(up.scale(Math.sin(phase) * radius));
                 if (previous != null) {
                     float alpha = FxDraw.clamp01(1.0D - (now - point.time()) / TRAIL_LIFE);
-                    FxDraw.glowSegment(v, m, previous, pos, 0.07D * alpha + 0.02D, alpha * 0.9F);
+                    FxDraw.glowSegment(v, m, previous, pos, 0.055D * alpha + 0.015D, alpha * 0.9F);
                 }
                 previous = pos;
             }
@@ -139,8 +139,8 @@ public final class ThrownRoyalWeaponRenderer extends GeoEntityRenderer<ThrownRoy
         for (int i = 1; i < trail.size(); i++) {
             Point a = trail.get(i - 1), b = trail.get(i);
             float alpha = FxDraw.clamp01(1.0D - (now - b.time()) / TRAIL_LIFE);
-            FxDraw.segment(v, m, a.pos().subtract(origin), b.pos().subtract(origin), 0.12D * alpha,
-                    FxDraw.HALO[0], FxDraw.HALO[1], FxDraw.HALO[2], alpha * 0.35F);
+            FxDraw.segment(v, m, a.pos().subtract(origin), b.pos().subtract(origin), 0.07D * alpha,
+                    FxDraw.HALO[0], FxDraw.HALO[1], FxDraw.HALO[2], alpha * 0.28F);
         }
     }
 
@@ -153,11 +153,11 @@ public final class ThrownRoyalWeaponRenderer extends GeoEntityRenderer<ThrownRoy
         // 四条电弧从杆身窜向刃尖。
         for (int i = 0; i < 4; i++) {
             Vec3 start = butt.lerp(head, random.nextDouble()).add(FxDraw.orthogonal(dir, random).scale(0.15D));
-            Vec3 end = tip.add(FxDraw.orthogonal(dir, random).scale(0.2D));
-            FxDraw.bolt(v, m, start, end, random, 5, 0.06D, 0.9F, 0.25D, 1);
+            Vec3 end = tip.add(FxDraw.orthogonal(dir, random).scale(0.18D));
+            FxDraw.bolt(v, m, start, end, random, 5, 0.048D, 0.9F, 0.22D, 1);
         }
         double pulse = 0.85D + 0.15D * Math.sin(now * 2.0D);
-        FxDraw.glowOrb(v, m, cam, tip, 0.45D * pulse, 0.9F);
-        FxDraw.glowOrb(v, m, cam, head, 0.3D, 0.5F);
+        FxDraw.glowOrb(v, m, cam, tip, 0.3D * pulse, 0.9F);
+        FxDraw.glowOrb(v, m, cam, head, 0.2D, 0.5F);
     }
 }

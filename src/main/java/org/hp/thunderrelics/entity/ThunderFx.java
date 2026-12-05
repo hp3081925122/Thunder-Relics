@@ -145,6 +145,11 @@ public final class ThunderFx extends Entity {
         return new Vec3(v.x(), v.y(), v.z());
     }
 
+    // 判断服务端同步数据是否已就绪，避免客户端首帧误按默认起点计算年龄。
+    public boolean hasSyncedData() {
+        return entityData.get(START) >= 0L;
+    }
+
     // 以世界时间计算的特效年龄，客户端插值使用帧间刻度。
     public double age(float partialTick) {
         return level().getGameTime() + partialTick - entityData.get(START);
@@ -163,7 +168,7 @@ public final class ThunderFx extends Entity {
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         builder.define(KIND, HIT_BOLT);
-        builder.define(START, 0L);
+        builder.define(START, -1L);
         builder.define(ORIGIN, new Vector3f());
         builder.define(OWNER, -1);
         builder.define(PARAM, 1.0F);

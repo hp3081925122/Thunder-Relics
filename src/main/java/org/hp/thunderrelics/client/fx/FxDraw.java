@@ -31,7 +31,7 @@ public final class FxDraw {
         if (Math.abs(axis.y) > 0.9D) probe = new Vec3(1, 0, 0);
         Vec3 side = axis.cross(probe).normalize().scale(width);
         Vec3 other = axis.cross(side).normalize().scale(width);
-        // 闪电管线会剔除背面，每片面都要正反各写一次，四周才都能看见。
+        // 配合无背面剔除的纯色加法发光管线，每片交叉面只需写入一次正面顶点，避免双面叠加浪费一半顶点与填充率。
         for (Vec3 offset : new Vec3[]{side, other}) {
             Vec3 a0 = a.add(offset);
             Vec3 a1 = a.subtract(offset);
@@ -41,17 +41,13 @@ public final class FxDraw {
             vertex(v, m, b0, r, g, bl, alpha);
             vertex(v, m, b1, r, g, bl, alpha);
             vertex(v, m, a1, r, g, bl, alpha);
-            vertex(v, m, a1, r, g, bl, alpha);
-            vertex(v, m, b1, r, g, bl, alpha);
-            vertex(v, m, b0, r, g, bl, alpha);
-            vertex(v, m, a0, r, g, bl, alpha);
         }
     }
 
-    // 三层同轴线段：光晕、过渡与电芯，形成发光电束截面。
+    // 三层同轴线段：保持原版粗细倍率，并用单面等效透明度补偿去重后的加法亮度，保留原有厚重发光观感。
     public static void glowSegment(VertexConsumer v, Matrix4f m, Vec3 a, Vec3 b, double width, float alpha) {
-        segment(v, m, a, b, width * 2.8D, HALO[0], HALO[1], HALO[2], alpha * 0.26F);
-        segment(v, m, a, b, width * 1.1D, MID[0], MID[1], MID[2], alpha * 0.7F);
+        segment(v, m, a, b, width * 2.8D, HALO[0], HALO[1], HALO[2], Math.min(1.0F, alpha * 0.48F));
+        segment(v, m, a, b, width * 1.1D, MID[0], MID[1], MID[2], Math.min(1.0F, alpha * 0.96F));
         segment(v, m, a, b, width * 0.4D, CORE[0], CORE[1], CORE[2], Math.min(1.0F, alpha * 1.15F));
     }
 
@@ -120,10 +116,11 @@ public final class FxDraw {
             Vec3 p1 = c.add(right.x * Math.cos(a1) * radius + up.x * Math.sin(a1) * radius,
                     right.y * Math.cos(a1) * radius + up.y * Math.sin(a1) * radius,
                     right.z * Math.cos(a1) * radius + up.z * Math.sin(a1) * radius);
+            // 按屏幕空间逆时针（正面）写入扇面，避免在开启背面剔除时被整片剔除。
             vertex(v, m, c, r, g, bl, alpha);
             vertex(v, m, c, r, g, bl, alpha);
-            vertex(v, m, p1, r, g, bl, 0.0F);
             vertex(v, m, p0, r, g, bl, 0.0F);
+            vertex(v, m, p1, r, g, bl, 0.0F);
         }
     }
 
@@ -210,17 +207,13 @@ public final class FxDraw {
         }
     }
 
-    // 两条采样边之间的光带，用于刀光拖尾；外沿与内沿透明度不同形成软边。正反各写一次，绕到另一侧也能看见。
+    // 两条采样边之间的光带，用于刀光拖尾；配合无背面剔除管线仅写入单面，避免重复叠加。
     public static void ribbon(VertexConsumer v, Matrix4f m, Vec3 aOuter, Vec3 aInner, Vec3 bOuter, Vec3 bInner,
                               float r, float g, float bl, float alphaA, float alphaB, float innerScale) {
         vertex(v, m, aOuter, r, g, bl, alphaA);
         vertex(v, m, bOuter, r, g, bl, alphaB);
         vertex(v, m, bInner, r, g, bl, alphaB * innerScale);
         vertex(v, m, aInner, r, g, bl, alphaA * innerScale);
-        vertex(v, m, aOuter, r, g, bl, alphaA);
-        vertex(v, m, aInner, r, g, bl, alphaA * innerScale);
-        vertex(v, m, bInner, r, g, bl, alphaB * innerScale);
-        vertex(v, m, bOuter, r, g, bl, alphaB);
     }
 
     // 取与给定方向垂直的随机单位向量。

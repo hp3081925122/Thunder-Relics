@@ -10,9 +10,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import net.minecraft.client.renderer.SubmitNodeCollector;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.phys.Vec3;
+import org.hp.hpslib.render.vfx.HpsVfxRenderTypes;
 import org.hp.thunderrelics.client.fx.FxDraw;
 import org.hp.thunderrelics.entity.ThunderSkill;
 import org.joml.Matrix4f;
@@ -86,17 +86,21 @@ public final class ThunderKingFx {
         bones.lastSeen = state.worldTime;
         if (((long) state.worldTime) % 100L == 0L) prune(state.worldTime);
         ThunderSkill skill = ThunderSkill.byId(state.skill);
+        // 招式结束后清空当前招式态，避免遗石雷殛停在收招态或待机戟刃电弧无法恢复。
+        if (skill != null && state.skillAge > skill.duration) skill = null;
         double age = state.skillAge;
         Weapon weapon = Weapon.of(bones);
         List<Sample> trail = updateTrail(state, skill, age, weapon, origin);
         Quaternionf orientation = new Quaternionf(camera.orientation);
         Vec3[] stones = bones.stones.clone();
         Vec3 handLeft = bones.handLeft;
-        collector.submitCustomGeometry(pose, RenderTypes.lightning(), (entry, vertices) -> {
+        final ThunderSkill activeSkill = skill;
+        // 使用无背面剔除且不写深度的纯色加法发光管线，修复光球背面剔除隐形与深度自遮挡问题。
+        collector.submitCustomGeometry(pose, HpsVfxRenderTypes.solidAdditiveGlow(), (entry, vertices) -> {
             Matrix4f matrix = new Matrix4f(entry.pose());
             drawTrail(vertices, matrix, trail, state.worldTime, origin, state.entityId);
-            drawStones(vertices, matrix, orientation, stones, handLeft, skill, age, state.worldTime, state.entityId);
-            if (weapon != null) drawWeapon(vertices, matrix, orientation, weapon, skill, age, state.worldTime, state.entityId);
+            drawStones(vertices, matrix, orientation, stones, handLeft, activeSkill, age, state.worldTime, state.entityId);
+            if (weapon != null) drawWeapon(vertices, matrix, orientation, weapon, activeSkill, age, state.worldTime, state.entityId);
         });
     }
 

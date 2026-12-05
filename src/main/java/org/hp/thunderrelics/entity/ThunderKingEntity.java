@@ -39,6 +39,8 @@ import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.hp.thunderrelics.ModEntities;
@@ -67,8 +69,11 @@ public final class ThunderKingEntity extends Monster implements GeoEntity {
     // 悬浮石在模型中的轴心（几何像素坐标），用于估算遗石雷殛的起点。
     private static final double[][] STONE_PIVOTS = {{16, 50.84, 3}, {-16, 50.84, 3}, {20, 40.84, 5}, {-20, 40.84, 5}};
 
+    // 记录配置属性是否已应用，避免重载存档或区块时冲掉整合包/指令对 Boss 属性的调整。
+    private static final String CONFIG_APPLIED_KEY = "thunderrelics_config_applied";
     private final ServerBossEvent bossEvent;
     private final AnimatableInstanceCache animationCache = GeckoLibUtil.createInstanceCache(this);
+    private boolean configAttributesApplied;
     private ThunderSkill skill;
     private int skillTick;
     private UUID skillTarget;
@@ -87,15 +92,41 @@ public final class ThunderKingEntity extends Monster implements GeoEntity {
         bossEvent = new ServerBossEvent(getUUID(), getDisplayName(),
                 BossEvent.BossBarColor.BLUE, BossEvent.BossBarOverlay.PROGRESS);
         xpReward = 25;
-        // 配置在实体注册后才可读取；实例创建时同步已加载配置中的生命值和护甲。
-        if (ThunderrelicsConfig.SPEC.isLoaded()) {
-            getAttribute(Attributes.MAX_HEALTH).setBaseValue(
-                    ThunderrelicsConfig.THUNDER_KING_MAX_HEALTH.get().doubleValue());
-            getAttribute(Attributes.ARMOR).setBaseValue(
-                    ThunderrelicsConfig.THUNDER_KING_ARMOR.get().doubleValue());
-            setHealth(getMaxHealth());
+        // 仅服务端首次生成时同步配置中的生命值和护甲，并标记已应用。
+        if (!level.isClientSide() && ThunderrelicsConfig.SPEC.isLoaded()) {
+            applyConfiguredAttributes(1.0D);
+            configAttributesApplied = true;
         }
         if (!level.isClientSide()) entityData.set(BOSS_BAR_ID, bossEvent.getId().toString());
+    }
+
+    private void applyConfiguredAttributes(double healthRatio) {
+        if (!ThunderrelicsConfig.SPEC.isLoaded()) return;
+        getAttribute(Attributes.MAX_HEALTH).setBaseValue(
+                ThunderrelicsConfig.THUNDER_KING_MAX_HEALTH.get().doubleValue());
+        getAttribute(Attributes.ARMOR).setBaseValue(
+                ThunderrelicsConfig.THUNDER_KING_ARMOR.get().doubleValue());
+        setHealth((float) (getMaxHealth() * Mth.clamp(healthRatio, 0.0D, 1.0D)));
+        LogUtils.getLogger().debug("Applied Thunder King config: entity={}, maxHealth={}, armor={}, health={}",
+                getId(), getMaxHealth(), getAttributeValue(Attributes.ARMOR), getHealth());
+    }
+
+    @Override
+    protected void addAdditionalSaveData(ValueOutput output) {
+        super.addAdditionalSaveData(output);
+        output.putBoolean(CONFIG_APPLIED_KEY, configAttributesApplied);
+    }
+
+    @Override
+    protected void readAdditionalSaveData(ValueInput input) {
+        super.readAdditionalSaveData(input);
+        configAttributesApplied = input.getBooleanOr(CONFIG_APPLIED_KEY, false);
+        if (!level().isClientSide() && !configAttributesApplied && ThunderrelicsConfig.SPEC.isLoaded()) {
+            double savedMaxHealth = getMaxHealth();
+            double savedHealth = getHealth();
+            applyConfiguredAttributes(savedMaxHealth > 0.0D ? savedHealth / savedMaxHealth : 1.0D);
+            configAttributesApplied = true;
+        }
     }
 
     @Override

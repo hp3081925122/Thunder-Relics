@@ -8,9 +8,9 @@ import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.phys.Vec3;
+import org.hp.hpslib.render.vfx.HpsVfxRenderTypes;
 import org.hp.thunderrelics.client.fx.FxDraw;
 import org.hp.thunderrelics.entity.ThunderFx;
 import org.joml.Matrix4f;
@@ -20,6 +20,7 @@ import org.joml.Quaternionf;
 public final class ThunderFxRenderer extends EntityRenderer<ThunderFx, ThunderFxRenderer.State> {
     // 提交阶段只读取的快照。
     public static final class State extends EntityRenderState {
+        boolean valid;
         int kind;
         int id;
         double age;
@@ -40,13 +41,15 @@ public final class ThunderFxRenderer extends EntityRenderer<ThunderFx, ThunderFx
     @Override
     public void extractRenderState(ThunderFx fx, State state, float partialTick) {
         super.extractRenderState(fx, state, partialTick);
+        state.valid = fx.hasSyncedData();
+        if (!state.valid) return;
         state.kind = fx.kind();
         state.id = fx.getId();
         state.age = fx.age(partialTick);
         state.param = fx.param();
         Vec3 origin = fx.origin();
         if (fx.kind() == ThunderFx.RELIC_BOLT) {
-            Vec3 live = ThunderKingFx.stoneWorld(fx.ownerEntityId(), (int) fx.param());
+            Vec3 live = ThunderKingFx.stoneWorld(fx.ownerEntityId(), Math.round(fx.param()));
             if (live != null && live.distanceToSqr(origin) < 64.0D) origin = live;
         }
         state.origin = origin.subtract(fx.getPosition(partialTick));
@@ -60,9 +63,9 @@ public final class ThunderFxRenderer extends EntityRenderer<ThunderFx, ThunderFx
 
     @Override
     public void submit(State state, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
-        if (state.age < 0.0D || state.age > ThunderFx.life(state.kind, state.param)) return;
+        if (!state.valid || state.age < 0.0D || state.age > ThunderFx.life(state.kind, state.param)) return;
         Quaternionf orientation = new Quaternionf(camera.orientation);
-        collector.submitCustomGeometry(pose, RenderTypes.lightning(), (entry, vertices) -> {
+        collector.submitCustomGeometry(pose, HpsVfxRenderTypes.solidAdditiveGlow(), (entry, vertices) -> {
             Matrix4f matrix = new Matrix4f(entry.pose());
             if (state.kind == ThunderFx.HIT_BOLT) hitBolt(vertices, matrix, orientation, state);
             if (state.kind == ThunderFx.SLAM) slam(vertices, matrix, orientation, state);
@@ -240,8 +243,8 @@ public final class ThunderFxRenderer extends EntityRenderer<ThunderFx, ThunderFx
             FxDraw.burst(v, m, new Vec3(0, 0.5D, 0), random, 2.0D, 12, 0.09D, hit);
             FxDraw.groundDisc(v, m, ground, 2.6D, FxDraw.MID[0], FxDraw.MID[1], FxDraw.MID[2], hit * 0.6F);
             // 落点光柱：粗光晕从地面向上渐隐。
-            FxDraw.segment(v, m, ground, new Vec3(0, 3.5D, 0), 0.55D * hit, FxDraw.HALO[0], FxDraw.HALO[1], FxDraw.HALO[2], hit * 0.3F);
-            FxDraw.segment(v, m, ground, new Vec3(0, 2.5D, 0), 0.22D * hit, FxDraw.MID[0], FxDraw.MID[1], FxDraw.MID[2], hit * 0.6F);
+            FxDraw.segment(v, m, ground, new Vec3(0, 3.5D, 0), 0.55D * hit, FxDraw.HALO[0], FxDraw.HALO[1], FxDraw.HALO[2], Math.min(1.0F, hit * 0.55F));
+            FxDraw.segment(v, m, ground, new Vec3(0, 2.5D, 0), 0.22D * hit, FxDraw.MID[0], FxDraw.MID[1], FxDraw.MID[2], Math.min(1.0F, hit * 0.9F));
             double wave = FxDraw.smooth((hitT - 1.5D) / 10.0D);
             FxDraw.glowRing(v, m, ground, 0.4D + wave * 3.2D, 0.16D, FxDraw.clamp01(1.0D - (hitT - 1.5D) / 12.0D));
             FxDraw.groundArcs(v, m, ground, new Random(4421L + s.id), 2.8D, 8, 0.08D, alpha);
@@ -279,9 +282,10 @@ public final class ThunderFxRenderer extends EntityRenderer<ThunderFx, ThunderFx
             if (prevOuter != null) {
                 Vec3 aw = prevOuter.lerp(prevInner, 0.1D), bw = outer.lerp(inner, 0.1D);
                 Vec3 am = prevOuter.lerp(prevInner, 0.4D), bm = outer.lerp(inner, 0.4D);
+                // 单面光带在无背面剔除管线下略微补偿中层与外晕透明度，保持原版玩家斩痕的明亮手感。
                 FxDraw.ribbon(v, m, prevOuter, aw, outer, bw, FxDraw.CORE[0], FxDraw.CORE[1], FxDraw.CORE[2], prevAlpha, alpha, 0.9F);
-                FxDraw.ribbon(v, m, aw, am, bw, bm, FxDraw.MID[0], FxDraw.MID[1], FxDraw.MID[2], prevAlpha * 0.85F, alpha * 0.85F, 0.55F);
-                FxDraw.ribbon(v, m, am, prevInner, bm, inner, FxDraw.HALO[0], FxDraw.HALO[1], FxDraw.HALO[2], prevAlpha * 0.5F, alpha * 0.5F, 0.0F);
+                FxDraw.ribbon(v, m, aw, am, bw, bm, FxDraw.MID[0], FxDraw.MID[1], FxDraw.MID[2], Math.min(1.0F, prevAlpha * 1.0F), Math.min(1.0F, alpha * 1.0F), 0.65F);
+                FxDraw.ribbon(v, m, am, prevInner, bm, inner, FxDraw.HALO[0], FxDraw.HALO[1], FxDraw.HALO[2], Math.min(1.0F, prevAlpha * 0.78F), Math.min(1.0F, alpha * 0.78F), 0.0F);
             }
             prevOuter = outer;
             prevInner = inner;
