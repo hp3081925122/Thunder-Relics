@@ -136,6 +136,11 @@ public final class RoyalStormWave extends Entity {
         return cachedPoints;
     }
 
+    // 判断波次同步数据是否已就绪，避免客户端首帧误按零起点计算年龄。
+    public boolean hasSyncedData() {
+        return entityData.get(DATA).contains("Start");
+    }
+
     public double age(float partialTick) { return level().getGameTime() + partialTick - entityData.get(DATA).getLong("Start"); }
 
     // 伤害只在服务端两个时点执行，同一波重叠区域不会重复扣血。

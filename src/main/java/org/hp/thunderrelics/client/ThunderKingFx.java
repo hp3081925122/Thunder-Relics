@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import org.hp.hpslib.render.vfx.HpsVfxRenderTypes;
 import org.hp.thunderrelics.entity.ThunderKingEntity;
 import net.minecraft.world.phys.Vec3;
 import org.hp.thunderrelics.client.fx.FxDraw;
@@ -98,7 +98,8 @@ public final class ThunderKingFx {
         Weapon weapon = Weapon.of(bones);
         List<Sample> trail = updateTrail(state, skill, age, weapon, origin);
         Quaternionf orientation = new Quaternionf(Minecraft.getInstance().getEntityRenderDispatcher().cameraOrientation());
-        VertexConsumer vertices = buffers.getBuffer(RenderType.lightning());
+        // 使用无背面剔除且不写深度的纯色加法发光管线，修复光球背面剔除隐形与深度自遮挡问题。
+        VertexConsumer vertices = buffers.getBuffer(HpsVfxRenderTypes.solidAdditiveGlow());
         Matrix4f matrix = pose.last().pose();
         drawTrail(vertices, matrix, trail, state.worldTime, origin, state.entityId);
         drawStones(vertices, matrix, orientation, bones.stones, bones.handLeft, skill, age, state.worldTime, state.entityId);

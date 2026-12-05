@@ -7,14 +7,15 @@ import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.ViewportEvent;
+import org.hp.hpslib.camera.HpsCameraShake;
 import org.hp.thunderrelics.entity.RoyalStormWave;
 import org.hp.thunderrelics.entity.ThunderFx;
 
-// 监听落雷、砸地与遗石雷殛的冲击时刻，按距离为玩家叠加短时镜头晃动。
+// 监听落雷、砸地与遗石雷殛的冲击时刻，委托 HPSlib 全局镜头震动引擎按距离叠加短时晃动。
 public final class ThunderCameraShake {
     private static final Map<Integer, Double> LAST_AGES = new HashMap<>();
-    private static float trauma;
+    // 原本地实现的满额偏移约 1.1°，映射到 HPSlib（默认 2.4°）按平方根比例缩放约 0.70 倍以还原轻快手感。
+    private static final float TRAUMA_SCALE = 0.70F;
 
     private ThunderCameraShake() {
     }
@@ -24,19 +25,20 @@ public final class ThunderCameraShake {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || minecraft.player == null) {
             LAST_AGES.clear();
-            trauma = 0.0F;
             return;
         }
-        trauma *= 0.82F;
+        if (minecraft.isPaused()) return;
         Set<Integer> active = new HashSet<>();
         AABB area = minecraft.player.getBoundingBox().inflate(48.0D);
         // 引雷落雷波：落雷刻轻微晃动。
         for (RoyalStormWave wave : minecraft.level.getEntitiesOfClass(RoyalStormWave.class, area)) {
+            if (!wave.hasSyncedData()) continue;
             active.add(wave.getId());
             if (crossed(wave.getId(), wave.age(0.0F), RoyalStormWave.WARNING_TICKS)) add(0.22F, 1.0D);
         }
         // 特效实体：按种类设定冲击刻与强度，并按距离衰减。
         for (ThunderFx fx : minecraft.level.getEntitiesOfClass(ThunderFx.class, area)) {
+            if (!fx.hasSyncedData()) continue;
             active.add(fx.getId());
             double distance = fx.distanceTo(minecraft.player);
             double age = fx.age(0.0F);
@@ -59,22 +61,11 @@ public final class ThunderCameraShake {
 
     // 线性距离衰减，超出半径为零。
     private static double falloff(double distance, double radius) {
-        return Math.max(0.0D, 1.0D - distance / radius);
+        return HpsCameraShake.distanceFalloff(distance, radius);
     }
 
     private static void add(float amount, double scale) {
-        trauma = Math.min(1.0F, trauma + amount * (float) scale);
-    }
-
-    // 通过相机角度事件叠加小幅摆动，不改变玩家实际朝向。
-    public static void onCameraAngles(ViewportEvent.ComputeCameraAngles event) {
-        if (trauma <= 0.001F) return;
-        Minecraft minecraft = Minecraft.getInstance();
-        double time = event.getPartialTick();
-        if (minecraft.level != null) time += minecraft.level.getGameTime();
-        float strength = trauma * trauma;
-        event.setYaw(event.getYaw() + (float) Math.sin(time * 2.7D) * strength * 1.1F);
-        event.setPitch(event.getPitch() + (float) Math.cos(time * 3.1D) * strength * 0.8F);
-        event.setRoll(event.getRoll() + (float) Math.sin(time * 4.3D) * strength * 0.5F);
+        if (amount <= 0.0F || scale <= 0.0D) return;
+        HpsCameraShake.addTrauma(amount * TRAUMA_SCALE * (float) scale);
     }
 }

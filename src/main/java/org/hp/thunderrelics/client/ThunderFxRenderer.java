@@ -1,18 +1,15 @@
 package org.hp.thunderrelics.client;
 
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import java.util.Random;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
-import org.hp.thunderrelics.Thunderrelics;
+import org.hp.hpslib.render.vfx.HpsVfxRenderTypes;
 import org.hp.thunderrelics.client.fx.FxDraw;
 import org.hp.thunderrelics.entity.ThunderFx;
 import org.joml.Matrix4f;
@@ -20,16 +17,6 @@ import org.joml.Quaternionf;
 
 // 绘制命中天雷、砸地冲击波、遗石雷殛与玩家斩痕，全部使用固定网格避免粒子闪烁。
 public final class ThunderFxRenderer extends EntityRenderer<ThunderFx> {
-    private static final class Material extends RenderType {
-        static final RenderType TYPE = create("thunder_fx", DefaultVertexFormat.POSITION_COLOR,
-                VertexFormat.Mode.QUADS, 65536, false, true, CompositeState.builder()
-                        .setShaderState(RENDERTYPE_LIGHTNING_SHADER).setTransparencyState(LIGHTNING_TRANSPARENCY)
-                        .setCullState(NO_CULL).setWriteMaskState(COLOR_WRITE).setOutputState(MAIN_TARGET)
-                        .createCompositeState(false));
-        Material() { super("thunder_fx_base", DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS,
-                65536, false, true, () -> {}, () -> {}); }
-    }
-
     private static final class State {
         int kind;
         int id;
@@ -55,15 +42,22 @@ public final class ThunderFxRenderer extends EntityRenderer<ThunderFx> {
     @Override
     public void render(ThunderFx fx, float yaw, float partialTick, PoseStack pose,
                        MultiBufferSource buffers, int light) {
+        if (!fx.hasSyncedData()) return;
         State state = new State();
         state.kind = fx.kind();
         state.id = fx.getId();
         state.age = fx.age(partialTick);
         state.param = fx.param();
-        state.origin = fx.origin().subtract(fx.getPosition(partialTick));
+        Vec3 worldOrigin = fx.origin();
+        // 遗石雷殛优先使用客户端实时采集的浮石骨骼世界坐标，避免浮石起伏或转向时起点偏移。
+        if (state.kind == ThunderFx.RELIC_BOLT) {
+            Vec3 stonePos = ThunderKingFx.stoneWorld(fx.ownerEntityId(), Math.round(state.param));
+            if (stonePos != null && stonePos.distanceToSqr(worldOrigin) < 64.0D) worldOrigin = stonePos;
+        }
+        state.origin = worldOrigin.subtract(fx.getPosition(partialTick));
         if (state.age < 0.0D || state.age > ThunderFx.life(state.kind, state.param)) return;
         Quaternionf orientation = new Quaternionf(entityRenderDispatcher.cameraOrientation());
-        VertexConsumer vertices = buffers.getBuffer(Material.TYPE);
+        VertexConsumer vertices = buffers.getBuffer(HpsVfxRenderTypes.solidAdditiveGlow());
         Matrix4f matrix = pose.last().pose();
         if (state.kind == ThunderFx.HIT_BOLT) hitBolt(vertices, matrix, orientation, state);
         if (state.kind == ThunderFx.SLAM) slam(vertices, matrix, orientation, state);
@@ -239,8 +233,8 @@ public final class ThunderFxRenderer extends EntityRenderer<ThunderFx> {
             FxDraw.burst(v, m, new Vec3(0, 0.5D, 0), random, 2.0D, 12, 0.09D, hit);
             FxDraw.groundDisc(v, m, ground, 2.6D, FxDraw.MID[0], FxDraw.MID[1], FxDraw.MID[2], hit * 0.6F);
             // 落点光柱：粗光晕从地面向上渐隐。
-            FxDraw.segment(v, m, ground, new Vec3(0, 3.5D, 0), 0.55D * hit, FxDraw.HALO[0], FxDraw.HALO[1], FxDraw.HALO[2], hit * 0.3F);
-            FxDraw.segment(v, m, ground, new Vec3(0, 2.5D, 0), 0.22D * hit, FxDraw.MID[0], FxDraw.MID[1], FxDraw.MID[2], hit * 0.6F);
+            FxDraw.segment(v, m, ground, new Vec3(0, 3.5D, 0), 0.55D * hit, FxDraw.HALO[0], FxDraw.HALO[1], FxDraw.HALO[2], Math.min(1.0F, hit * 0.55F));
+            FxDraw.segment(v, m, ground, new Vec3(0, 2.5D, 0), 0.22D * hit, FxDraw.MID[0], FxDraw.MID[1], FxDraw.MID[2], Math.min(1.0F, hit * 0.9F));
             double wave = FxDraw.smooth((hitT - 1.5D) / 10.0D);
             FxDraw.glowRing(v, m, ground, 0.4D + wave * 3.2D, 0.16D, FxDraw.clamp01(1.0D - (hitT - 1.5D) / 12.0D));
             FxDraw.groundArcs(v, m, ground, new Random(4421L + s.id), 2.8D, 8, 0.08D, alpha);
@@ -278,9 +272,10 @@ public final class ThunderFxRenderer extends EntityRenderer<ThunderFx> {
             if (prevOuter != null) {
                 Vec3 aw = prevOuter.lerp(prevInner, 0.1D), bw = outer.lerp(inner, 0.1D);
                 Vec3 am = prevOuter.lerp(prevInner, 0.4D), bm = outer.lerp(inner, 0.4D);
+                // 单面光带在无背面剔除管线下略微补偿中层与外晕透明度，保持原版玩家斩痕的明亮手感。
                 FxDraw.ribbon(v, m, prevOuter, aw, outer, bw, FxDraw.CORE[0], FxDraw.CORE[1], FxDraw.CORE[2], prevAlpha, alpha, 0.9F);
-                FxDraw.ribbon(v, m, aw, am, bw, bm, FxDraw.MID[0], FxDraw.MID[1], FxDraw.MID[2], prevAlpha * 0.85F, alpha * 0.85F, 0.55F);
-                FxDraw.ribbon(v, m, am, prevInner, bm, inner, FxDraw.HALO[0], FxDraw.HALO[1], FxDraw.HALO[2], prevAlpha * 0.5F, alpha * 0.5F, 0.0F);
+                FxDraw.ribbon(v, m, aw, am, bw, bm, FxDraw.MID[0], FxDraw.MID[1], FxDraw.MID[2], Math.min(1.0F, prevAlpha * 1.0F), Math.min(1.0F, alpha * 1.0F), 0.65F);
+                FxDraw.ribbon(v, m, am, prevInner, bm, inner, FxDraw.HALO[0], FxDraw.HALO[1], FxDraw.HALO[2], Math.min(1.0F, prevAlpha * 0.78F), Math.min(1.0F, alpha * 0.78F), 0.0F);
             }
             prevOuter = outer;
             prevInner = inner;

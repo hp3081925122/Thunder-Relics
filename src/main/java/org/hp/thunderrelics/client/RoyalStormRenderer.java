@@ -1,27 +1,20 @@
 package org.hp.thunderrelics.client;
 
-import com.mojang.blaze3d.vertex.*;
-import net.minecraft.client.renderer.*;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
+import org.hp.hpslib.render.vfx.HpsVfxRenderTypes;
 import org.hp.thunderrelics.entity.RoyalStormWave;
-import org.hp.thunderrelics.entity.ThunderKingEntity;
 import org.joml.Matrix4f;
-import org.joml.Vector4f;
 import java.util.Random;
 
 // 蓝色符环、立体落雷和地面电弧都直接绘制网格，使用固定种子保持连续形状。
 public final class RoyalStormRenderer extends EntityRenderer<RoyalStormWave> {
-    private static final class Material extends RenderType {
-        static final RenderType TYPE = create("royal_storm", DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS,
-                65536, false, true, CompositeState.builder().setShaderState(RENDERTYPE_LIGHTNING_SHADER)
-                .setTransparencyState(LIGHTNING_TRANSPARENCY).setCullState(NO_CULL).setWriteMaskState(COLOR_WRITE)
-                .setOutputState(MAIN_TARGET).createCompositeState(false));
-        Material() { super("royal_storm_base", DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS, 65536, false, true, () -> {}, () -> {}); }
-    }
     public RoyalStormRenderer(EntityRendererProvider.Context context) { super(context); }
     @Override
     public ResourceLocation getTextureLocation(RoyalStormWave entity) { return ResourceLocation.fromNamespaceAndPath("minecraft", "textures/misc/white.png"); }
@@ -31,9 +24,10 @@ public final class RoyalStormRenderer extends EntityRenderer<RoyalStormWave> {
 
     @Override
     public void render(RoyalStormWave wave, float yaw, float partialTick, PoseStack pose, MultiBufferSource buffers, int light) {
+        if (!wave.hasSyncedData()) return;
         double age = wave.age(partialTick);
         if (age < 0 || age > RoyalStormWave.LIFE_TICKS) return;
-        VertexConsumer vertices = buffers.getBuffer(Material.TYPE);
+        VertexConsumer vertices = buffers.getBuffer(HpsVfxRenderTypes.solidAdditiveGlow());
         Matrix4f matrix = pose.last().pose();
         // 落雷阶段在场地上方增加一层随机电弧，轨迹固定后再随时间淡出，避免画面闪烁。
         if (age >= RoyalStormWave.WARNING_TICKS)
@@ -90,94 +84,6 @@ public final class RoyalStormRenderer extends EntityRenderer<RoyalStormWave> {
                 }
             }
             index++;
-        }
-    }
-
-    // 双手举高武器的仪式阶段持续接引雷霆；端点使用武器头骨骼矩阵，保证特效不会漂离武器。
-    public static void renderWeaponRelay(ThunderKingEntity entity, Matrix4f weaponTransform, PoseStack pose,
-                                         MultiBufferSource buffers, float partialTick) {
-        if (!entity.isAlive() || weaponTransform == null || entity.getSwingKind() != 5) return;
-        double age = entity.level().getGameTime() + partialTick - entity.getSwingStart();
-        // 动画前段是同步举手，后段开始收招，只在武器稳定举高的区间显示接引雷霆。
-        if (age < 30.0D || age > 100.0D) return;
-        float fadeIn = (float) Math.min(1.0D, (age - 30.0D) / 5.0D);
-        float fadeOut = (float) Math.min(1.0D, (100.0D - age) / 8.0D);
-        float pulse = 0.88F + 0.12F * (float) Math.sin((entity.level().getGameTime() + partialTick) * 0.45D);
-        float alpha = fadeIn * fadeOut * pulse;
-        if (alpha <= 0.01F) return;
-
-        VertexConsumer vertices = buffers.getBuffer(Material.TYPE);
-        Matrix4f matrix = pose.last().pose();
-        // weapon_head 的局部 Y 轴长度来自模型武器尖端（约 24 像素），因此端点会随动画精确移动。
-        Vector4f transformedTip = weaponTransform.transform(new Vector4f(0.0F, 1.52F, 0.0F, 1.0F));
-        Vec3 tip = new Vec3(transformedTip.x(), transformedTip.y(), transformedTip.z());
-        // 每条雷线只存在约五刻，并按错峰相位重新抽取路径；因此画面始终有新雷线接引，而不是静态拼接。
-        double now = entity.level().getGameTime() + partialTick;
-        final double life = 5.0D;
-        for (int bolt = 0; bolt < 8; bolt++) {
-            double offset = bolt * .63D;
-            long cycle = (long) Math.floor((now + offset) / life);
-            double phase = (now + offset - cycle * life) / life;
-            float boltAlpha = alpha * (float) Math.pow(Math.sin(Math.PI * phase), .65D);
-            Random random = new Random(0x71A9BEEFL + entity.getId() * 31337L
-                    + cycle * 1009L + bolt * 977L);
-            double angle = random.nextDouble() * Math.PI * 2.0D;
-            double radius = 3.0D + random.nextDouble() * 6.0D;
-            double height = 16.0D + random.nextDouble() * 9.0D;
-            Vec3 sky = tip.add(Math.cos(angle) * radius, height, Math.sin(angle) * radius);
-            // 每条接引雷霆都有白色电芯、青白过渡和低透明蓝色光晕，首尾向两端收束。
-            // 中继折点显著偏离直线，打破多条细直线组成的漏斗轮廓；分叉从真实折点接出。
-            Vec3 junction = tip.lerp(sky, .42D).add((random.nextDouble() - .5D) * 4.0D,
-                    0, (random.nextDouble() - .5D) * 4.0D);
-            lightningPath(vertices, matrix, sky, junction, random, 7, .18D, boltAlpha, 2.8D);
-            lightningPath(vertices, matrix, junction, tip, random, 6, .15D, boltAlpha, 1.8D);
-            // 主雷线中段分出短枝；枝条也随本条短命雷线一起更新。
-            if (bolt % 2 == 0) {
-                Vec3 branchStart = junction;
-                Vec3 branchEnd = branchStart.add((random.nextDouble() - .5D) * 3.0D,
-                        (random.nextDouble() - .2D) * 2.0D,
-                        (random.nextDouble() - .5D) * 3.0D);
-                lightningPath(vertices, matrix, branchStart, branchEnd, random, 3, .09D,
-                        boltAlpha * .55F, .55D);
-            }
-        }
-        // 武器顶部加一圈小型汇聚环，明确所有雷线的终点。
-        ring(vertices, matrix, tip, .32D, .055D, .15F, .65F, 1.0F, alpha * .9F);
-        // 戟头附近持续刷新短放电，与天空主雷线形成大小和寿命差异。
-        long sparkCycle = (long) Math.floor(now / 3.0D);
-        float sparkFade = (float) (1.0D - (now / 3.0D - sparkCycle));
-        flashBurst(vertices, matrix, tip, new Random(entity.getId() * 977L + sparkCycle),
-                .85D, alpha * sparkFade * .8F);
-    }
-
-    // 双手下劈的电弧直接绑定实际刃头矩阵，蓄力包裹戟刃，挥砍阶段强化，释放时短暂放电。
-    public static void renderSlamLightning(ThunderKingEntity entity, Matrix4f weaponTransform,
-                                           PoseStack pose, MultiBufferSource buffers, float partialTick) {
-        if (!entity.isAlive() || weaponTransform == null || entity.getSwingKind() != 3) return;
-        double age = entity.level().getGameTime() + partialTick - entity.getSwingStart();
-        if (age < 5.0D || age > 23.0D) return;
-        VertexConsumer vertices = buffers.getBuffer(Material.TYPE);
-        Matrix4f matrix = pose.last().pose();
-        float fade = (float) Math.min(1.0D, Math.min((age - 5.0D) / 5.0D, (23.0D - age) / 4.0D));
-        // 固定周期内保持路径一致，骨骼变换每帧更新，让电弧随武器运动。
-        long cycle = (long) Math.floor(age / 3.0D);
-        Random random = new Random(entity.getId() * 31337L + entity.getSwingStart() + cycle * 977L);
-        for (int arc = 0; arc < 5; arc++) {
-            double angle = arc * Math.PI * 2.0D / 5.0D + random.nextDouble() * .6D;
-            float x = (float) Math.cos(angle) * .22F;
-            float z = (float) Math.sin(angle) * .22F;
-            Vector4f base = weaponTransform.transform(new Vector4f(x, .1F, z, 1));
-            Vector4f end = weaponTransform.transform(new Vector4f(-x, 1.66F, -z, 1));
-            lightningPath(vertices, matrix, new Vec3(base.x(), base.y(), base.z()),
-                    new Vec3(end.x(), end.y(), end.z()), random, 5,
-                    age >= 14.8D ? .085D : .045D, fade, .45D);
-        }
-        // 服务端双手下劈在第十八刻结算；释放闪光从这一刻开始，与伤害时序对应。
-        if (age >= 18.0D && age < 22.0D) {
-            Vector4f end = weaponTransform.transform(new Vector4f(0, 1.66F, 0, 1));
-            flashBurst(vertices, matrix, new Vec3(end.x(), end.y(), end.z()),
-                    new Random(entity.getId() * 977L + entity.getSwingStart()), 1.6D,
-                    (float) (1.0D - (age - 18.0D) / 4.0D));
         }
     }
 
