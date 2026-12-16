@@ -3,6 +3,7 @@
   "minVersion": "0.8",
   "package": "org.hp.thunderrelics.mixin",
   "compatibilityLevel": "JAVA_17",
+  "refmap": "thunderrelics.refmap.json",
   "mixins": [],
   "client": [],
   "injectors": {
