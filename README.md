@@ -1,6 +1,6 @@
-# 雷霆遗迹 · 1.20.1 Forge
+# 雷霆遗迹 · 1.21.1 NeoForge
 
-这是一个加入雷霆君王生物的 Forge 工作区，使用 Forge 47.4.23、Java 17 与 GeckoLib 4.8.2。
+这是一个加入雷霆君王生物的 NeoForge 工作区，使用 NeoForge 21.1.233、Java 21 与 GeckoLib 4.9.2。
 
 实体 ID：`thunderrelics:thunder_king`。使用刷怪蛋或 `/summon thunderrelics:thunder_king` 召唤。
 
@@ -16,18 +16,18 @@
 
 ## 雷霆王庭
 
-标准结构文件：`data/thunderrelics/structures/thunder_court.nbt`，范围 65 × 36 × 73 格。包含四座塔楼、回廊、露天战斗场、王座大厅、祭台、长凳和一名持久存在的雷霆君王。
+标准结构文件：`data/thunderrelics/structure/thunder_court.nbt`，范围 65 × 36 × 73 格。包含四座塔楼、回廊、露天战斗场、王座大厅、祭台、长凳和一名持久存在的雷霆君王。
 
-自然生成配置位于 `data/thunderrelics/worldgen/`，群系包括平原、向日葵平原、草甸、森林和桦木森林；结构候选区域间隔 40 区块、最小间隔参数 20 区块。既有存档需要探索新生成的区块。
+自然生成配置位于 `data/thunderrelics/worldgen/`，群系包括平原、向日葵平原、草甸、森林和桦木森林；结构候选区域间隔 120 区块、最小间隔参数 80 区块。既有存档需要探索新生成的区块。
 
 - 定位：`/locate structure thunderrelics:thunder_court`
 - 按地形放置：`/place structure thunderrelics:thunder_court`
 - 按原点放置模板：`/place template thunderrelics:thunder_court`
 
-`ThunderCourtBuilder` 保存了先框架、后内饰的制作步骤。开发测试命令仅在 `-ProyalDebug` 启动且使用专用测试存档时开放；正式运行不启用。实机截图保存在 `run/royal-debug/`，Blockbench 动画连续帧位于 `model_source/storm_ritual/review_storm_ritual/`。
+`ThunderCourtBuilder` 保存了先框架、后内饰的制作步骤。开发测试命令仅在 `-ProyalDebug` 启动且使用专用测试存档时开放；正式运行不启用。实机截图保存在 `runs/client/royal-debug/`，Blockbench 动画连续帧位于 `model_source/storm_ritual/review_storm_ritual/`。
 
 ```powershell
-$env:JAVA_HOME = 'C:\Users\30819\.jdks\ms-17.0.18'
+$env:JAVA_HOME = 'C:\Users\30819\.jdks\ms-21.0.11'
 .\gradlew.bat build
 .\gradlew.bat runClient
 ```

@@ -84,6 +84,18 @@ tasks.withType(ProcessResources).configureEach {
     }
 }
 
+// 在资源处理阶段检查王庭和君王掉落表，避免旧版复数目录导致游戏静默忽略文件。
+processResources {
+    def dataRoot = "data/${project.mod_id}"
+    doLast {
+        ['structure/thunder_court.nbt', 'loot_table/entities/thunder_king.json'].each { path ->
+            if (!new File(destinationDir, "$dataRoot/$path").isFile()) {
+                throw new GradleException("Missing data pack resource: $dataRoot/$path")
+            }
+        }
+    }
+}
+
 publishing {
     publications {
         register('mavenJava', MavenPublication) {
